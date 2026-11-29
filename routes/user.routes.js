@@ -1,4 +1,6 @@
+
 import express from "express";
+
 import { verifyAuth } from "../middleware/verifyAuth.js";
 import { auth } from "../auth/auth.js";
 import { fromNodeHeaders } from "better-auth/node";
@@ -6,11 +8,10 @@ import { getDB } from "../config/db.js";
 
 const router = express.Router();
 
-/**
- * GET MY PROFILE
- * GET /api/v1/users/me
- * Login required
- */
+// ========================================
+// GET MY PROFILE
+// GET /api/v1/users/me
+// ========================================
 router.get("/me", verifyAuth, async (req, res, next) => {
   try {
     const db = getDB();
@@ -37,24 +38,23 @@ router.get("/me", verifyAuth, async (req, res, next) => {
   }
 });
 
-/**
- * UPDATE MY PROFILE
- * PATCH /api/v1/users/me
- * Login required
- */
+// ========================================
+// UPDATE MY PROFILE
+// PATCH /api/v1/users/me
+// ========================================
 router.patch("/me", verifyAuth, async (req, res, next) => {
   try {
-    const { name, phone, address } = req.body;
+    const { name, phone, address } = req.body || {};
 
     // 1. Validate request body
-    if (!req.body || Object.keys(req.body).length === 0) {
+    if (Object.keys(req.body || {}).length === 0) {
       return res.status(400).json({
         success: false,
         message: "Please provide profile information to update.",
       });
     }
 
-    // 2. Only allow these fields to be updated
+    // 2. Allow only these fields
     const allowedFields = ["name", "phone", "address"];
 
     const invalidFields = Object.keys(req.body).filter(
@@ -101,12 +101,13 @@ router.patch("/me", verifyAuth, async (req, res, next) => {
       if (typeof address !== "string" || address.trim().length > 500) {
         return res.status(400).json({
           success: false,
-          message: "Address must be a valid string (maximum 500 characters).",
+          message:
+            "Address must be a valid string (maximum 500 characters).",
         });
       }
     }
 
-    // 6. Update name through Better Auth
+    // 6. Update Better Auth name
     let updatedName = req.user.name;
 
     if (name !== undefined) {
@@ -120,7 +121,7 @@ router.patch("/me", verifyAuth, async (req, res, next) => {
       updatedName = result.user?.name || name.trim();
     }
 
-    // 7. Save custom profile information in MongoDB
+    // 7. Update custom profile information
     const db = getDB();
 
     const profileUpdate = {};
@@ -135,7 +136,9 @@ router.patch("/me", verifyAuth, async (req, res, next) => {
 
     if (Object.keys(profileUpdate).length > 0) {
       await db.collection("userProfiles").updateOne(
-        { userId: req.user.id },
+        {
+          userId: req.user.id,
+        },
         {
           $set: {
             ...profileUpdate,
@@ -146,7 +149,9 @@ router.patch("/me", verifyAuth, async (req, res, next) => {
             createdAt: new Date(),
           },
         },
-        { upsert: true }
+        {
+          upsert: true,
+        }
       );
     }
 
@@ -155,7 +160,7 @@ router.patch("/me", verifyAuth, async (req, res, next) => {
       userId: req.user.id,
     });
 
-    // 9. Send response
+    // 9. Response
     return res.status(200).json({
       success: true,
       message: "Profile updated successfully.",

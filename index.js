@@ -14,6 +14,7 @@ import { initializeProductIndexes } from "./config/productIndexes.js";
 import productRoutes from "./routes/product.routes.js";
 import protectedRoutes from "./routes/protected.routes.js";
 import userRoutes from "./routes/user.routes.js";
+import orderRoutes from "./routes/order.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -31,7 +32,8 @@ app.use(
 // ========================================
 // BETTER AUTH HANDLER
 // ========================================
-// Express 5 catch-all route
+// Better Auth handler should be registered before
+// Express body parser middleware.
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
 // ========================================
@@ -84,29 +86,21 @@ app.get("/api/v1/test-db", async (req, res, next) => {
 // ========================================
 // PROTECTED API ROUTES
 // ========================================
-// Authentication and Admin authorization
 app.use("/api/v1/protected", protectedRoutes);
 
 // ========================================
 // USER PROFILE ROUTES
 // ========================================
-// Get Profile and Update Profile
 app.use("/api/v1/users", userRoutes);
+
+// ========================================
+// ORDER API ROUTES
+// ========================================
+app.use("/api/v1/orders", orderRoutes);
 
 // ========================================
 // PRODUCT API ROUTES
 // ========================================
-// Public:
-// GET    /api/v1/products
-// GET    /api/v1/products/:id
-//
-// Admin:
-// GET    /api/v1/products/admin/all
-// GET    /api/v1/products/admin/:id
-// POST   /api/v1/products
-// PATCH  /api/v1/products/:id
-// DELETE /api/v1/products/:id
-
 app.use("/api/v1/products", productRoutes);
 
 // ========================================
@@ -153,6 +147,7 @@ async function startServer() {
       console.log(`Auth: http://localhost:${PORT}/api/auth`);
       console.log(`Protected: http://localhost:${PORT}/api/v1/protected`);
       console.log(`Users: http://localhost:${PORT}/api/v1/users`);
+      console.log(`Orders: http://localhost:${PORT}/api/v1/orders`);
       console.log(`Products: http://localhost:${PORT}/api/v1/products`);
       console.log("-----------------------------------");
     });

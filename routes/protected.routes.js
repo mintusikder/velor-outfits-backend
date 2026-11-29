@@ -1,11 +1,15 @@
 
 import express from "express";
+
 import { verifyAuth } from "../middleware/verifyAuth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 
 const router = express.Router();
 
-// Authenticated user test
+// ========================================
+// AUTHENTICATED USER TEST
+// GET /api/v1/protected/me
+// ========================================
 router.get("/me", verifyAuth, (req, res) => {
   return res.status(200).json({
     success: true,
@@ -19,7 +23,10 @@ router.get("/me", verifyAuth, (req, res) => {
   });
 });
 
-// Admin-only test
+// ========================================
+// ADMIN ONLY TEST
+// GET /api/v1/protected/admin-test
+// ========================================
 router.get("/admin-test", verifyAuth, requireAdmin, (req, res) => {
   return res.status(200).json({
     success: true,
