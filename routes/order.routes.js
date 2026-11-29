@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -6,19 +7,37 @@ import {
   getOrderById,
   updateOrderStatus,
   deleteOrder,
+  getMyOrders,
+  getMyOrderById,
 } from "../controllers/order.controller.js";
 
-import { verifyAuth } from "../middleware/verifyAuth.js";
+import {
+  verifyAuth,
+  optionalAuth,
+} from "../middleware/verifyAuth.js";
+
 import { requireAdmin } from "../middleware/requireAdmin.js";
 
 const router = express.Router();
 
 // ========================================
 // CUSTOMER CHECKOUT
-// Public endpoint - guest checkout supported
+// Guest checkout supported
+// Logged-in users are attached when session exists
 // ========================================
 
-router.post("/", createOrder);
+router.post("/", optionalAuth, createOrder);
+
+// ========================================
+// CUSTOMER ORDER HISTORY
+// Better Auth session required
+// ========================================
+
+// Get logged-in customer's orders
+router.get("/my-orders", verifyAuth, getMyOrders);
+
+// Get logged-in customer's specific order
+router.get("/my-orders/:id", verifyAuth, getMyOrderById);
 
 // ========================================
 // ADMIN ORDER MANAGEMENT
@@ -26,20 +45,10 @@ router.post("/", createOrder);
 // ========================================
 
 // Get all orders
-router.get(
-  "/admin",
-  verifyAuth,
-  requireAdmin,
-  getAllOrders
-);
+router.get("/admin", verifyAuth, requireAdmin, getAllOrders);
 
 // Get single order
-router.get(
-  "/admin/:id",
-  verifyAuth,
-  requireAdmin,
-  getOrderById
-);
+router.get("/admin/:id", verifyAuth, requireAdmin, getOrderById);
 
 // Update order status
 router.patch(
