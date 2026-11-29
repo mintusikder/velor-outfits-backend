@@ -1,5 +1,4 @@
-
-import { Router } from "express";
+import express from "express";
 
 import {
   createOrder,
@@ -12,27 +11,37 @@ import {
 import { verifyAuth } from "../middleware/verifyAuth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 
-const router = Router();
+const router = express.Router();
 
 // ========================================
 // CUSTOMER CHECKOUT
-// POST /api/v1/orders
-// Guest checkout supported
+// Public endpoint - guest checkout supported
 // ========================================
+
 router.post("/", createOrder);
 
 // ========================================
 // ADMIN ORDER MANAGEMENT
-// Session + Admin required
+// Better Auth session + admin role required
 // ========================================
 
-// GET ALL ORDERS
-router.get("/admin", verifyAuth, requireAdmin, getAllOrders);
+// Get all orders
+router.get(
+  "/admin",
+  verifyAuth,
+  requireAdmin,
+  getAllOrders
+);
 
-// GET SINGLE ORDER
-router.get("/admin/:id", verifyAuth, requireAdmin, getOrderById);
+// Get single order
+router.get(
+  "/admin/:id",
+  verifyAuth,
+  requireAdmin,
+  getOrderById
+);
 
-// UPDATE ORDER STATUS
+// Update order status
 router.patch(
   "/admin/:id/status",
   verifyAuth,
@@ -40,7 +49,7 @@ router.patch(
   updateOrderStatus
 );
 
-// DELETE ORDER
+// Delete order
 router.delete(
   "/admin/:id",
   verifyAuth,

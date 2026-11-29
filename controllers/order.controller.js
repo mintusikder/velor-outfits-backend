@@ -1,83 +1,59 @@
-
 import { ObjectId } from "mongodb";
 import { getDB } from "../config/db.js";
 
-const VALID_STATUSES = [
-  "pending",
-  "confirmed",
-  "processing",
-  "shipped",
-  "delivered",
-  "cancelled",
-];
+// ========================================
+// HELPERS
+// ========================================
 
-const formatOrderNumber = () => {
+function generateOrderNumber() {
   const date = new Date();
-  const datePart = date.toISOString().slice(0, 10).replaceAll("-", "");
-  const randomPart = Math.floor(100000 + Math.random() * 900000);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
 
-  return `VEL-${datePart}-${randomPart}`;
-};
+  const random = Math.random()
+    .toString(36)
+    .substring(2, 8)
+    .toUpperCase();
 
-const getProductId = (item) =>
-  item?.productId ||
-  item?.product?._id ||
-  item?.product?.id ||
-  item?._id ||
-  item?.id ||
-  null;
+  return `VEL-${year}${month}${day}-${random}`;
+}
 
-const getItemName = (item) =>
-  item?.name ||
-  item?.title ||
-  item?.productName ||
-  item?.product?.name ||
-  item?.product?.title ||
-  "Product";
+function normalizeText(value) {
+  return String(value || "").trim();
+}
 
-const getItemImage = (item) =>
-  item?.image ||
-  item?.imageUrl ||
-  item?.thumbnail ||
-  item?.images?.[0] ||
-  item?.product?.image ||
-  item?.product?.images?.[0] ||
-  "";
+function normalizePhone(value) {
+  return String(value || "").trim().replace(/\s+/g, "");
+}
 
-const getItemPrice = (item) =>
-  Number(
-    item?.salePrice ??
-      item?.price ??
-      item?.product?.salePrice ??
-      item?.product?.price ??
-      0
-  );
-
-const getItemQuantity = (item) =>
-  Math.max(1, Math.floor(Number(item?.quantity ?? item?.qty ?? 1)));
-
-const getItemSize = (item) =>
-  item?.size || item?.selectedSize || item?.variant?.size || "";
-
-const getItemColor = (item) =>
-  item?.colorName ||
-  item?.color ||
-  item?.selectedColor ||
-  item?.variant?.color ||
-  "";
-
-const calculateDeliveryCharge = (district) => {
-  return String(district || "").trim().toLowerCase() === "dhaka"
+function calculateDeliveryCharge(district) {
+  return normalizeText(district).toLowerCase() === "dhaka"
     ? 80
     : 130;
-};
+}
+
+function getProductPrice(product) {
+  const price = Number(product.price);
+  const salePrice = Number(product.salePrice);
+
+  if (
+    Number.isFinite(salePrice) &&
+    salePrice > 0 &&
+    salePrice < price
+  ) {
+    return salePrice;
+  }
+
+  return price;
+}
 
 // ========================================
 // CREATE ORDER
 // POST /api/v1/orders
 // ========================================
 
-export const createOrder = async (req, res) => {
+export async function createOrder(req, res) {
   try {
     const db = getDB();
 
@@ -85,148 +61,250 @@ export const createOrder = async (req, res) => {
       customer,
       shippingAddress,
       items,
-      deliveryType,
-      deliveryCharge,
-      paymentMethod,
-      notes,
-      couponCode,
-      discount,
+      paymentMethod = "cod",
+      note = "",
     } = req.body;
 
-    if (!customer?.firstName?.trim()) {
+    // ========================================
+    // VALIDATION
+    // ========================================
+
+    if (!customer || typeof customer !== "object") {
       return res.status(400).json({
         success: false,
-        message: "First name is required",
+        message: "Customer information is required.",
       });
     }
 
-    if (!customer?.lastName?.trim()) {
+    const customerName = normalizeText(
+      customer.name || customer.fullName
+    );
+
+    const customerPhone = normalizePhone(customer.phone);
+
+    const address =
+      shippingAddress && typeof shippingAddress === "object"
+        ? shippingAddress
+        : {};
+
+    const district = normalizeText(address.district);
+    const city = normalizeText(address.city);
+    const streetAddress = normalizeText(
+      address.address || address.street || address.fullAddress
+    );
+
+    if (!customerName) {
       return res.status(400).json({
         success: false,
-        message: "Last name is required",
+        message: "Customer name is required.",
       });
     }
 
-    if (!customer?.phone?.trim()) {
+    if (!customerPhone || customerPhone.length < 10) {
       return res.status(400).json({
         success: false,
-        message: "Phone number is required",
+        message: "A valid phone number is required.",
       });
     }
 
-    if (!shippingAddress?.district?.trim()) {
+    if (!streetAddress || !district) {
       return res.status(400).json({
         success: false,
-        message: "District is required",
-      });
-    }
-
-    if (!shippingAddress?.address?.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Delivery address is required",
+        message: "Shipping address and district are required.",
       });
     }
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Order must contain at least one product",
+        message: "Your cart is empty.",
+      });
+    }
+
+    if (items.length > 50) {
+      return res.status(400).json({
+        success: false,
+        message: "Too many products in one order.",
       });
     }
 
     if (paymentMethod !== "cod") {
       return res.status(400).json({
         success: false,
-        message: "Currently only Cash on Delivery is available",
+        message: "Currently only Cash on Delivery is supported.",
       });
     }
 
-    const normalizedItems = items.map((item) => {
-      const price = getItemPrice(item);
-      const quantity = getItemQuantity(item);
+    // ========================================
+    // GET PRODUCTS FROM MONGODB
+    // ========================================
 
-      if (!Number.isFinite(price) || price <= 0) {
-        throw new Error(`Invalid product price: ${getItemName(item)}`);
+    const normalizedItems = [];
+
+    for (const item of items) {
+      const productId = String(
+        item.productId || item._id || item.id || ""
+      );
+
+      if (!ObjectId.isValid(productId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product ID.",
+        });
       }
 
-      return {
-        productId: getProductId(item),
-        name: getItemName(item),
-        image: getItemImage(item),
-        price,
+      const quantity = Number(item.quantity);
+
+      if (
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product quantity.",
+        });
+      }
+
+      const product = await db.collection("products").findOne({
+        _id: new ObjectId(productId),
+      });
+
+      if (!product) {
+        return res.status(404).json({
+          success: false,
+          message: "One of the products was not found.",
+        });
+      }
+
+      if (product.status && product.status !== "active") {
+        return res.status(400).json({
+          success: false,
+          message: `${product.name} is currently unavailable.`,
+        });
+      }
+
+      // ========================================
+      // STOCK VALIDATION
+      // ========================================
+
+      const stock = Number(product.stock ?? 0);
+
+      if (quantity > stock) {
+        return res.status(400).json({
+          success: false,
+          message: `Insufficient stock for ${product.name}. Available: ${stock}`,
+        });
+      }
+
+      // ========================================
+      // SERVER-SIDE PRICE
+      // ========================================
+
+      const unitPrice = getProductPrice(product);
+
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid price for ${product.name}.`,
+        });
+      }
+
+      normalizedItems.push({
+        productId: product._id,
+        name: product.name,
+        slug: product.slug || "",
+        sku: product.sku || "",
+        image:
+          product.images?.[0]?.url ||
+          product.images?.[0] ||
+          "",
+        price: Number(product.price),
+        salePrice:
+          Number(product.salePrice) > 0
+            ? Number(product.salePrice)
+            : null,
+        unitPrice,
         quantity,
-        size: getItemSize(item),
-        color: getItemColor(item),
-        lineTotal: price * quantity,
-      };
-    });
+        size: normalizeText(item.size),
+        color: normalizeText(item.color),
+        subtotal: unitPrice * quantity,
+      });
+    }
+
+    // ========================================
+    // CALCULATE TOTAL
+    // ========================================
 
     const subtotal = normalizedItems.reduce(
-      (sum, item) => sum + item.lineTotal,
+      (total, item) => total + item.subtotal,
       0
     );
 
-    const district = shippingAddress.district.trim();
+    const deliveryCharge = calculateDeliveryCharge(district);
 
-    // Backend calculates the delivery fee itself.
-    const calculatedDeliveryCharge = calculateDeliveryCharge(district);
+    const total = subtotal + deliveryCharge;
 
-    // Coupon discount must not exceed subtotal.
-    const safeDiscount = Math.max(
-      0,
-      Math.min(Number(discount) || 0, subtotal)
-    );
-
-    const total = subtotal - safeDiscount + calculatedDeliveryCharge;
+    // ========================================
+    // CREATE ORDER DOCUMENT
+    // ========================================
 
     const order = {
-      orderNumber: formatOrderNumber(),
+      orderNumber: generateOrderNumber(),
 
       customer: {
-        firstName: customer.firstName.trim(),
-        lastName: customer.lastName.trim(),
-        phone: customer.phone.trim(),
-        email: customer.email?.trim() || "",
+        name: customerName,
+        phone: customerPhone,
+        email: normalizeText(customer.email).toLowerCase(),
       },
 
       shippingAddress: {
-        division: shippingAddress.division?.trim() || "",
+        address: streetAddress,
         district,
-        area: shippingAddress.area?.trim() || "",
-        address: shippingAddress.address.trim(),
-        postalCode: shippingAddress.postalCode?.trim() || "",
+        city,
+        postalCode: normalizeText(address.postalCode),
+        area: normalizeText(address.area),
       },
 
       items: normalizedItems,
 
-      deliveryType:
-        deliveryType ||
-        (district.toLowerCase() === "dhaka" ? "inside" : "outside"),
+      pricing: {
+        subtotal,
+        deliveryCharge,
+        discount: 0,
+        total,
+        currency: "BDT",
+      },
 
-      deliveryCharge: calculatedDeliveryCharge,
-
-      paymentMethod: "cod",
-
-      couponCode: couponCode?.trim().toUpperCase() || "",
-      discount: safeDiscount,
-
-      notes: notes?.trim() || "",
-
-      subtotal,
-      total,
+      payment: {
+        method: "cod",
+        status: "unpaid",
+      },
 
       status: "pending",
+
+      note: normalizeText(note),
+
+      // If customer is authenticated, save user reference
+      userId: req.user?.id
+        ? String(req.user.id)
+        : req.user?._id
+        ? String(req.user._id)
+        : null,
 
       createdAt: new Date(),
       updatedAt: new Date(),
     };
 
+    // ========================================
+    // SAVE TO MONGODB
+    // ========================================
+
     const result = await db.collection("orders").insertOne(order);
 
     return res.status(201).json({
       success: true,
-      message: "Order placed successfully",
+      message: "Order placed successfully!",
       order: {
         ...order,
         _id: result.insertedId,
@@ -237,67 +315,69 @@ export const createOrder = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: error.message || "Failed to place order",
+      message: "Failed to place order.",
     });
   }
-};
+}
 
 // ========================================
-// ADMIN — GET ORDERS
+// GET ALL ORDERS - ADMIN
 // GET /api/v1/orders/admin
 // ========================================
 
-export const getAllOrders = async (req, res) => {
+export async function getAllOrders(req, res) {
   try {
     const db = getDB();
 
-    const {
-      status = "",
-      search = "",
-      page = 1,
-      limit = 20,
-    } = req.query;
+    const page = Math.max(
+      1,
+      parseInt(req.query.page || "1", 10)
+    );
 
-    const pageNumber = Math.max(1, Number(page));
-    const limitNumber = Math.min(100, Math.max(1, Number(limit)));
+    const limit = Math.min(
+      100,
+      Math.max(1, parseInt(req.query.limit || "20", 10))
+    );
+
+    const skip = (page - 1) * limit;
 
     const filter = {};
 
-    if (status && VALID_STATUSES.includes(status)) {
-      filter.status = status;
+    if (req.query.status) {
+      filter.status = String(req.query.status);
     }
 
-    if (search) {
+    if (req.query.search) {
+      const search = String(req.query.search).trim();
+
       filter.$or = [
         { orderNumber: { $regex: search, $options: "i" } },
-        { "customer.firstName": { $regex: search, $options: "i" } },
-        { "customer.lastName": { $regex: search, $options: "i" } },
+        { "customer.name": { $regex: search, $options: "i" } },
         { "customer.phone": { $regex: search, $options: "i" } },
-        { "customer.email": { $regex: search, $options: "i" } },
       ];
     }
 
-    const collection = db.collection("orders");
+    const ordersCollection = db.collection("orders");
 
     const [orders, total] = await Promise.all([
-      collection
+      ordersCollection
         .find(filter)
         .sort({ createdAt: -1 })
-        .skip((pageNumber - 1) * limitNumber)
-        .limit(limitNumber)
+        .skip(skip)
+        .limit(limit)
         .toArray(),
 
-      collection.countDocuments(filter),
+      ordersCollection.countDocuments(filter),
     ]);
 
     return res.status(200).json({
       success: true,
       orders,
       pagination: {
-        page: pageNumber,
-        limit: limitNumber,
+        page,
+        limit,
         total,
-        totalPages: Math.ceil(total / limitNumber),
+        totalPages: Math.ceil(total / limit),
       },
     });
   } catch (error) {
@@ -305,17 +385,17 @@ export const getAllOrders = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Failed to fetch orders",
+      message: "Failed to retrieve orders.",
     });
   }
-};
+}
 
 // ========================================
-// ADMIN — GET SINGLE ORDER
+// GET SINGLE ORDER - ADMIN
 // GET /api/v1/orders/admin/:id
 // ========================================
 
-export const getOrderById = async (req, res) => {
+export async function getOrderById(req, res) {
   try {
     const db = getDB();
     const { id } = req.params;
@@ -323,7 +403,7 @@ export const getOrderById = async (req, res) => {
     if (!ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid order ID",
+        message: "Invalid order ID.",
       });
     }
 
@@ -334,7 +414,7 @@ export const getOrderById = async (req, res) => {
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: "Order not found",
+        message: "Order not found.",
       });
     }
 
@@ -343,38 +423,47 @@ export const getOrderById = async (req, res) => {
       order,
     });
   } catch (error) {
-    console.error("Get order error:", error);
+    console.error("Get order details error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to fetch order",
+      message: "Failed to retrieve order details.",
     });
   }
-};
+}
 
 // ========================================
-// ADMIN — UPDATE ORDER STATUS
+// UPDATE ORDER STATUS - ADMIN
 // PATCH /api/v1/orders/admin/:id/status
 // ========================================
 
-export const updateOrderStatus = async (req, res) => {
+export async function updateOrderStatus(req, res) {
   try {
     const db = getDB();
     const { id } = req.params;
     const { status } = req.body;
 
+    const allowedStatuses = [
+      "pending",
+      "confirmed",
+      "processing",
+      "shipped",
+      "delivered",
+      "cancelled",
+    ];
+
     if (!ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid order ID",
+        message: "Invalid order ID.",
       });
     }
 
-    if (!VALID_STATUSES.includes(status)) {
+    if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid order status",
-        allowedStatuses: VALID_STATUSES,
+        message: "Invalid order status.",
+        allowedStatuses,
       });
     }
 
@@ -391,34 +480,36 @@ export const updateOrderStatus = async (req, res) => {
       }
     );
 
-    if (!result) {
+    const updatedOrder = result?.value ?? result;
+
+    if (!updatedOrder) {
       return res.status(404).json({
         success: false,
-        message: "Order not found",
+        message: "Order not found.",
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: "Order status updated",
-      order: result,
+      message: "Order status updated successfully.",
+      order: updatedOrder,
     });
   } catch (error) {
     console.error("Update order status error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to update order status",
+      message: "Failed to update order status.",
     });
   }
-};
+}
 
 // ========================================
-// ADMIN — DELETE ORDER
+// DELETE ORDER - ADMIN
 // DELETE /api/v1/orders/admin/:id
 // ========================================
 
-export const deleteOrder = async (req, res) => {
+export async function deleteOrder(req, res) {
   try {
     const db = getDB();
     const { id } = req.params;
@@ -426,7 +517,7 @@ export const deleteOrder = async (req, res) => {
     if (!ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid order ID",
+        message: "Invalid order ID.",
       });
     }
 
@@ -434,23 +525,23 @@ export const deleteOrder = async (req, res) => {
       _id: new ObjectId(id),
     });
 
-    if (!result.deletedCount) {
+    if (result.deletedCount === 0) {
       return res.status(404).json({
         success: false,
-        message: "Order not found",
+        message: "Order not found.",
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: "Order deleted successfully",
+      message: "Order deleted successfully.",
     });
   } catch (error) {
     console.error("Delete order error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to delete order",
+      message: "Failed to delete order.",
     });
   }
-};
+}
