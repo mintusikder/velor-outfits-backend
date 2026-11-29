@@ -4,6 +4,7 @@ import { Router } from "express";
 import { verifyAuth } from "../middleware/verifyAuth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { uploadProductImages } from "../middleware/uploadImage.js";
+
 import {
   createProduct,
   getAllProducts,
@@ -46,7 +47,11 @@ router.get(
   getAdminSingleProduct
 );
 
-// Create product
+// ========================================
+// CREATE PRODUCT
+// POST /api/v1/products
+// ========================================
+
 router.post(
   "/",
   verifyAuth,
@@ -55,15 +60,24 @@ router.post(
   createProduct
 );
 
-// Update product
+// ========================================
+// UPDATE PRODUCT
+// PATCH /api/v1/products/:id
+// ========================================
+
 router.patch(
   "/:id",
   verifyAuth,
   requireAdmin,
+  uploadProductImages,
   updateProduct
 );
 
-// Delete product
+// ========================================
+// DELETE PRODUCT
+// DELETE /api/v1/products/:id
+// ========================================
+
 router.delete(
   "/:id",
   verifyAuth,
