@@ -10,11 +10,17 @@ import { auth } from "./auth/auth.js";
 import { connectDB, getDB } from "./config/db.js";
 import { initializeProductIndexes } from "./config/productIndexes.js";
 
-// API Routes
+// Wishlist index initialization
+import { initializeWishlistIndexes } from "./controllers/wishlist.controller.js";
+
+// ========================================
+// API ROUTES
+// ========================================
 import productRoutes from "./routes/product.routes.js";
 import protectedRoutes from "./routes/protected.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import orderRoutes from "./routes/order.routes.js";
+import wishlistRoutes from "./routes/wishlist.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -32,8 +38,6 @@ app.use(
 // ========================================
 // BETTER AUTH HANDLER
 // ========================================
-// Better Auth handler should be registered before
-// Express body parser middleware.
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
 // ========================================
@@ -104,6 +108,11 @@ app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/products", productRoutes);
 
 // ========================================
+// WISHLIST API ROUTES
+// ========================================
+app.use("/api/v1/wishlist", wishlistRoutes);
+
+// ========================================
 // 404 HANDLER
 // ========================================
 app.use((req, res) => {
@@ -137,7 +146,10 @@ async function startServer() {
     // 2. Initialize Product Indexes
     await initializeProductIndexes();
 
-    // 3. Start Express Server
+    // 3. Initialize Wishlist Indexes
+    await initializeWishlistIndexes();
+
+    // 4. Start Express Server
     app.listen(PORT, () => {
       console.log("-----------------------------------");
       console.log("VELOR OUTFITS BACKEND");
@@ -149,6 +161,7 @@ async function startServer() {
       console.log(`Users: http://localhost:${PORT}/api/v1/users`);
       console.log(`Orders: http://localhost:${PORT}/api/v1/orders`);
       console.log(`Products: http://localhost:${PORT}/api/v1/products`);
+      console.log(`Wishlist: http://localhost:${PORT}/api/v1/wishlist`);
       console.log("-----------------------------------");
     });
   } catch (error) {
