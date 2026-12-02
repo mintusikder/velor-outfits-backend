@@ -9,8 +9,6 @@ import { auth } from "./auth/auth.js";
 
 import { connectDB, getDB } from "./config/db.js";
 import { initializeProductIndexes } from "./config/productIndexes.js";
-
-// Wishlist index initialization
 import { initializeWishlistIndexes } from "./controllers/wishlist.controller.js";
 
 // ========================================
@@ -22,22 +20,68 @@ import userRoutes from "./routes/user.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import wishlistRoutes from "./routes/wishlist.routes.js";
 
+// ========================================
+// APP CONFIGURATION
+// ========================================
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // ========================================
 // CORS CONFIGURATION
 // ========================================
-app.use(
-  cors({
-    origin: process.env.CLIENT_URL || "http://localhost:3000",
-    credentials: true,
-  })
-);
+
+const allowedOrigins = [
+  "http://localhost:3000",
+  "https://velor-outfits-frontend.vercel.app",
+
+  // Additional frontend origins from environment variable
+  ...(process.env.CLIENT_URL || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+]
+  .map((origin) => origin.replace(/\/+$/, ""))
+  .filter((origin, index, origins) => origins.indexOf(origin) === index);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow requests without an Origin header (Postman, server-to-server)
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    const normalizedOrigin = origin.replace(/\/+$/, "");
+
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    console.warn("CORS blocked origin:", origin);
+
+    return callback(null, false);
+  },
+
+  credentials: true,
+
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "Cookie",
+  ],
+};
+
+// CORS must be registered before Better Auth and API routes.
+app.use(cors(corsOptions));
+
+// Handle preflight requests
+app.options(/.*/, cors(corsOptions));
 
 // ========================================
 // BETTER AUTH HANDLER
 // ========================================
+// Keep this before Express body parsers.
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
 // ========================================
@@ -74,8 +118,6 @@ app.get("/api/v1/health", (req, res) => {
 app.get("/api/v1/test-db", async (req, res, next) => {
   try {
     const db = getDB();
-
-    await db.command({ ping: 1 });
 
     res.status(200).json({
       success: true,
@@ -153,15 +195,13 @@ async function startServer() {
     app.listen(PORT, () => {
       console.log("-----------------------------------");
       console.log("VELOR OUTFITS BACKEND");
-      console.log(`Server: http://localhost:${PORT}`);
-      console.log(`Health: http://localhost:${PORT}/api/v1/health`);
-      console.log(`Database: http://localhost:${PORT}/api/v1/test-db`);
-      console.log(`Auth: http://localhost:${PORT}/api/auth`);
-      console.log(`Protected: http://localhost:${PORT}/api/v1/protected`);
-      console.log(`Users: http://localhost:${PORT}/api/v1/users`);
-      console.log(`Orders: http://localhost:${PORT}/api/v1/orders`);
-      console.log(`Products: http://localhost:${PORT}/api/v1/products`);
-      console.log(`Wishlist: http://localhost:${PORT}/api/v1/wishlist`);
+      console.log(`Server running on port: ${PORT}`);
+      console.log("Allowed CORS origins:");
+
+      allowedOrigins.forEach((origin) => {
+        console.log(`- ${origin}`);
+      });
+
       console.log("-----------------------------------");
     });
   } catch (error) {
